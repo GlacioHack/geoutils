@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from contextlib import ExitStack
 from copy import copy
@@ -1726,7 +1727,13 @@ def _crop_window(
     self_win = rio.windows.from_bounds(*source_raster.bbox, transform=source_raster.transform).crop(
         *source_raster.shape
     )
-    final_window = ref_win.intersection(self_win).round_lengths().round_offsets()
+
+    window = ref_win.intersection(self_win)
+    col_start = math.floor(window.col_off)
+    row_start = math.floor(window.row_off)
+    col_end = math.ceil(window.col_off + window.width)
+    row_end = math.ceil(window.row_off + window.height)
+    final_window = rio.windows.Window(col_start, row_start, col_end - col_start, row_end - row_start)
 
     # Translate the full affine transform so rotation and shear survive the crop
     new_transform = rio.windows.transform(final_window, source_raster.transform)
