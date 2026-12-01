@@ -1729,10 +1729,22 @@ def _crop_window(
     )
 
     window = ref_win.intersection(self_win)
-    col_start = math.floor(window.col_off)
-    row_start = math.floor(window.row_off)
-    col_end = math.ceil(window.col_off + window.width)
-    row_end = math.ceil(window.row_off + window.height)
+
+    def get_covering_pixel_bounds(start: float, length: float) -> tuple[int, int]:
+        # Round start and end to nearest integer if within 1e-7 of an integer, otherwise keep as float
+        # This is to avoid floating point errors when a float value is very close to an integer value
+        nearest_length = round(length)
+        if nearest_length > 0 and abs(length - nearest_length) <= 1e-7:
+            length = nearest_length
+        end = start + length
+        snapped_start = round(start) if abs(start - round(start)) <= 1e-7 else start
+        snapped_end = round(end) if abs(end - round(end)) <= 1e-7 else end
+        if snapped_start >= snapped_end:
+            snapped_start, snapped_end = start, start + length
+        return math.floor(snapped_start), math.ceil(snapped_end)
+
+    col_start, col_end = get_covering_pixel_bounds(window.col_off, window.width)
+    row_start, row_end = get_covering_pixel_bounds(window.row_off, window.height)
     final_window = rio.windows.Window(col_start, row_start, col_end - col_start, row_end - row_start)
 
     # Translate the full affine transform so rotation and shear survive the crop
