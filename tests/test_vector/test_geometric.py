@@ -44,6 +44,30 @@ class TestGeometric:
     gdf = gpd.GeoDataFrame({"geometry": [multilines]}, crs="EPSG:4326")
     vector_multilines = gu.Vector(gdf)
 
+    # Create two UTM squares
+    utm31_x_center = 500000
+    utm31_y_center = 4649776
+    poly1_utm31 = Polygon(
+        [
+            (utm31_x_center, utm31_y_center),
+            (utm31_x_center + 1, utm31_y_center),
+            (utm31_x_center + 1, utm31_y_center + 1),
+            (utm31_x_center, utm31_y_center + 1),
+        ]
+    )
+
+    poly2_utm31 = Polygon(
+        [
+            (utm31_x_center + 10, utm31_y_center + 10),
+            (utm31_x_center + 11, utm31_y_center + 10),
+            (utm31_x_center + 11, utm31_y_center + 11),
+            (utm31_x_center + 10, utm31_y_center + 11),
+        ]
+    )
+
+    # We initiate the squares of size 1x1 in a UTM projection
+    two_squares_utm = gu.Vector(gpd.GeoDataFrame(geometry=[poly1_utm31, poly2_utm31], crs="EPSG:32631"))
+
     def test_extract_vertices(self) -> None:
         """
         Test that extract_vertices works with simple geometries.
@@ -95,35 +119,13 @@ class TestGeometric:
 
         # Case with two squares: test that the buffered area is without deformations
         # https://epsg.io/32631
-        utm31_x_center = 500000
-        utm31_y_center = 4649776
-        poly1_utm31 = Polygon(
-            [
-                (utm31_x_center, utm31_y_center),
-                (utm31_x_center + 1, utm31_y_center),
-                (utm31_x_center + 1, utm31_y_center + 1),
-                (utm31_x_center, utm31_y_center + 1),
-            ]
-        )
-
-        poly2_utm31 = Polygon(
-            [
-                (utm31_x_center + 10, utm31_y_center + 10),
-                (utm31_x_center + 11, utm31_y_center + 10),
-                (utm31_x_center + 11, utm31_y_center + 11),
-                (utm31_x_center + 10, utm31_y_center + 11),
-            ]
-        )
-
-        # We initiate the squares of size 1x1 in a UTM projection
-        two_squares = gu.Vector(gpd.GeoDataFrame(geometry=[poly1_utm31, poly2_utm31], crs="EPSG:32631"))
 
         # Their area should now be 1 for each polygon
-        assert two_squares.gdf.area.values[0] == 1
-        assert two_squares.gdf.area.values[1] == 1
+        assert self.two_squares_utm.gdf.area.values[0] == 1
+        assert self.two_squares_utm.gdf.area.values[1] == 1
 
         # We buffer them
-        two_squares_utm_buffered = two_squares.buffer_metric(buffer_size=1.0)
+        two_squares_utm_buffered = self.two_squares_utm.buffer_metric(buffer_size=1.0)
 
         # Their area should now be 1 (square) + 4 (buffer along the sides) + 4*(pi*1**2 /4)
         # (buffer of corners = quarter-disks)
@@ -133,17 +135,19 @@ class TestGeometric:
 
         # And the new GeoDataFrame should exactly match that of one buffer from the original one
         direct_gpd_buffer = gu.Vector(
-            gpd.GeoDataFrame(geometry=two_squares.gdf.buffer(distance=1.0).geometry, crs=two_squares.crs)
+            gpd.GeoDataFrame(
+                geometry=self.two_squares_utm.gdf.buffer(distance=1.0).geometry, crs=self.two_squares_utm.crs
+            )
         )
         assert_geodataframe_equal(direct_gpd_buffer.gdf, two_squares_utm_buffered.gdf)
 
         # Now, if we reproject the original vector in a non-metric system
-        two_squares_geographic = gu.Vector(two_squares.gdf.to_crs(epsg=4326))
+        two_squares_geographic = gu.Vector(self.two_squares_utm.gdf.to_crs(epsg=4326))
         # We buffer directly the Vector object in the non-metric system
         two_squares_geographic_buffered = two_squares_geographic.buffer_metric(buffer_size=1.0)
         # Then, we reproject that vector in the UTM zone
         two_squares_geographic_buffered_reproj = gu.Vector(
-            two_squares_geographic_buffered.gdf.to_crs(crs=two_squares.crs)
+            two_squares_geographic_buffered.gdf.to_crs(crs=self.two_squares_utm.crs)
         )
 
         # Their area should now be the same as before for each polygon
@@ -229,3 +233,29 @@ class TestGeometric:
         # Check that plotting runs without errors and close it
         monkeypatch.setattr(plt, "show", lambda: None)
         two_squares.buffer_without_overlap(buffer_size, plot=True)
+
+    def test_buffer_kwargs(self) -> None:
+        """Check that kwargs are correctly passed in buffer_metric"""
+        buffer_size = 10.0
+        kwargs = {"cap_style": "square", "quad_segs": 2}
+
+        # Create buffer
+        kwarg_buffer = self.two_squares_utm.buffer_metric(buffer_size, **kwargs)
+
+        # Test that the results are different according to different kwargs values
+        with pytest.raises(AssertionError):
+            assert_geodataframe_equal(kwarg_buffer.gdf, self.two_squares_utm.buffer_metric(buffer_size).gdf)
+
+        with pytest.raises(AssertionError):
+            assert_geodataframe_equal(
+                self.two_squares_utm.buffer_without_overlap(buffer_size, **kwargs).gdf,
+                self.two_squares_utm.buffer_without_overlap(buffer_size).gdf,
+            )
+
+        # Verify that the output is the same as geopandas's
+        direct_gpd_buffer = gu.Vector(
+            gpd.GeoDataFrame(
+                geometry=self.two_squares_utm.gdf.buffer(buffer_size, **kwargs), crs=self.two_squares_utm.crs
+            )
+        )
+        assert_geodataframe_equal(kwarg_buffer.gdf, direct_gpd_buffer.gdf)

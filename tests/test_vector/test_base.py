@@ -160,12 +160,12 @@ class TestClassVsAccessorConsistency:
                 )
             },
         ),
-        ("buffer_metric", {"buffer_size": 1}),
+        ("buffer_metric", {"buffer_size": 1, "cap_style": "square"}),
         ("get_bbox_projected", {"out_crs": CRS.from_epsg(4326)}),
         ("get_footprint_projected", {"out_crs": CRS.from_epsg(4326)}),
         ("get_metric_crs", {"local_crs_type": "universal"}),
         ("get_metric_crs", {"local_crs_type": "custom"}),
-        ("buffer_without_overlap", {"buffer_size": 1, "metric": False}),
+        ("buffer_without_overlap", {"buffer_size": 1, "metric": False, "cap_style": "square"}),
         ("to_geoutils", {}),
     ]
 

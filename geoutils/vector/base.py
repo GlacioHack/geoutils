@@ -960,10 +960,10 @@ class VectorBase(ABC):
         )
         return self._cast_raster_output(output)
 
-    def buffer_metric(self: VectorBaseType, buffer_size: float) -> VectorBaseType | gpd.GeoDataFrame:
+    def buffer_metric(self: VectorBaseType, buffer_size: float, **kwargs: Any) -> VectorBaseType | gpd.GeoDataFrame:
         """Buffer the vector features in a local metric system."""
 
-        new_ds = _buffer_metric(gdf=_as_geodataframe(self), buffer_size=buffer_size)
+        new_ds = _buffer_metric(gdf=_as_geodataframe(self), buffer_size=buffer_size, **kwargs)
         return self._override_gdf_output(new_ds)
 
     def get_bbox_projected(self, out_crs: CRS, densify_points: int | None = None) -> rio.coords.BoundingBox:
@@ -1022,11 +1022,13 @@ class VectorBase(ABC):
         raise ValueError("local_crs_type must be 'universal' or 'custom'.")
 
     def buffer_without_overlap(
-        self: VectorBaseType, buffer_size: int | float, metric: bool = True, plot: bool = False
+        self: VectorBaseType, buffer_size: int | float, metric: bool = True, plot: bool = False, **kwargs: Any
     ) -> VectorBaseType | gpd.GeoDataFrame:
         """Buffer the vector geometries without overlapping each other."""
 
-        new_ds = _buffer_without_overlap(_as_geodataframe(self), buffer_size=buffer_size, metric=metric, plot=plot)
+        new_ds = _buffer_without_overlap(
+            _as_geodataframe(self), buffer_size=buffer_size, metric=metric, plot=plot, **kwargs
+        )
         return self._override_gdf_output(new_ds)
 
     def to_geoutils(self) -> Any:
