@@ -4,6 +4,7 @@ Test the example files used for testing and documentation
 
 import hashlib
 import io
+import re
 import tarfile
 from pathlib import Path
 from unittest.mock import Mock
@@ -59,6 +60,8 @@ class TestDownloadExamples:
         for name in directory_names:
             assert (destination / name / "example.txt").read_bytes() == name.encode()
         urlopen.assert_called_once()
+        url = urlopen.call_args.args[0]
+        assert re.fullmatch(r"https://codeload\.github\.com/GlacioHack/geoutils-data/tar\.gz/[0-9a-f]{40}", url)
 
     def test_download_examples__error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Checks an error is raised when the download of the examples fail."""

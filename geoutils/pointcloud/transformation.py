@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import pathlib
 import tempfile
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 import geopandas as gpd
 import numpy as np
@@ -154,6 +154,7 @@ def _reproject_pointcloud_partition(
     las_output: bool,
     level: int | range | None = None,
     filesystem: Any = None,
+    point_transform: Callable[[gpd.GeoDataFrame], gpd.GeoDataFrame] | None = None,
 ) -> tuple[pathlib.Path, NDArrayNum | None]:
     """Read and reproject one row partition, saving its dataframe and returning its LAS coordinate bounds."""
 
@@ -162,7 +163,7 @@ def _reproject_pointcloud_partition(
         dataframe = _read_point_file_rows(source, columns, start, count, level=level, filesystem=filesystem)
     else:
         dataframe = source
-    projected = dataframe.to_crs(crs)
+    projected = dataframe.to_crs(crs) if point_transform is None else point_transform(dataframe)
 
     # Use actual elevations for LAS, independently of the selected point value column
     bounds = None
@@ -243,13 +244,15 @@ def _reproject_pointcloud_multiproc(
     crs: CRS | str | int | None,
     inplace: bool,
     mp_config: MultiprocConfig,
+    *,
+    point_transform: Callable[[gpd.GeoDataFrame], gpd.GeoDataFrame] | None = None,
 ) -> PointCloud | gpd.GeoDataFrame:
     """
     Reproject independent row partitions and return the matching object or dataframe interface.
 
     Internal logic for Multiproc here is the most complex:
-    _reproject_pointcloud_partition() reads source slices or receives in-memory rows, applies GeoPandas to_crs(), and
-    saves exact projected dataframes to temporary files.
+    _reproject_pointcloud_partition() reads source slices or receives in-memory rows, applies to_crs() or
+    point_transform(), and saves exact projected dataframes to temporary files.
     _reproject_las_header() chooses common scales and offsets, then _write_pointcloud_partitions() appends or
      encodes every format in source order.
     """
@@ -312,6 +315,7 @@ def _reproject_pointcloud_multiproc(
                     driver in ("LAS", "LAZ"),
                     getattr(source, "_level", None),
                     filesystem=filesystem,
+                    point_transform=point_transform,
                 )
             )
         projected_parts = mp_config.cluster.gather(futures)

@@ -727,6 +727,25 @@ class TestTransformation:
         np.testing.assert_array_equal(source.to_nanarray(), values)
         assert options == saved_options
 
+    def test_reproject__vertical_aoi_epoch(self) -> None:
+        """Checks that AOI and epoch options for vertical transformations are passed to GDAL without warnings."""
+
+        # Create raster, and extra options for 3D CRS reprojection
+        raster = gu.Raster.from_array(np.full((5, 6), 100.0), Affine(0.0001, 0, 16, 0, -0.0001, 78), 9989, nodata=-9999)
+        options = {"AREA_OF_INTEREST": "16,77.9,16.1,78", "COORDINATE_EPOCH": 2010.0}
+        original = options.copy()
+
+        # Reproject with AOI/epoch (a raised warning would fail the test due to our Pytest rules)
+        first = raster.reproject(crs=4937, apply_vertical=True, transformer_options=options)
+        second = raster.reproject(
+            crs=4937, apply_vertical=True, transformer_options={**options, "COORDINATE_EPOCH": 2020.0}
+        )
+
+        # Check outputs
+        assert np.all(first.data != second.data)
+        assert options == original
+        np.testing.assert_array_equal(raster.data, np.full((5, 6), 100.0))
+
     @pytest.mark.parametrize("loaded", [False, True])
     @pytest.mark.parametrize("tolerance", [None, 0, 0.125])
     def test_reproject__gcp_rcp_match_rasterio(
