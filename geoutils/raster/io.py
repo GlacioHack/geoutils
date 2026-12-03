@@ -805,6 +805,22 @@ def _write_raster_array(array: xr.DataArray, *args: Any, **kwargs: Any) -> Any:
         return _write_raster(output, *args, **kwargs)
 
 
+def _prepare_vrt_for_geotiff(
+    array: xr.DataArray, profile: Mapping[str, Any], options: dict[str, Any]
+) -> tuple[xr.DataArray, dict[str, Any]]:
+    """Prepare a VRT for writing with GeoTIFF block defaults."""
+
+    # Carry over compression and band layout
+    output_options = {key: profile[key] for key in ("compress", "interleave", "photometric") if key in profile}
+    output_options.update(options)
+
+    # Use shallow copy for performance
+    output = array.copy(deep=False)
+    output.rio.set_spatial_dims(array.rio.x_dim, array.rio.y_dim, inplace=True)
+    output.rio.set_nodata(array.rio.nodata, inplace=True)
+    return output, output_options
+
+
 def _write_raster(
     xarray_obj: xr.DataArray | xr.Dataset,
     *args: Any,
@@ -884,4 +900,14 @@ def _write_raster(
             xarray_obj.rio.set_spatial_dims(x_dimension, y_dimension, inplace=True)
 
     # 5/ Write to file
+    driver = kwargs.get("driver")
+    if driver is None and isinstance(filename, (str, os.PathLike)):
+        if pathlib.Path(filename).suffix.lower() in (".tif", ".tiff"):
+            driver = "GTiff"
+    if driver == "GTiff" and isinstance(xarray_obj, xr.DataArray):
+        # Rioxarray can reuse block sizes from the VRT reader
+        manager = getattr(xarray_obj.rio, "_manager", None)
+        source = manager.acquire() if manager is not None else None
+        if source is not None and source.driver == "VRT":
+            xarray_obj, kwargs = _prepare_vrt_for_geotiff(xarray_obj, source.profile, kwargs)
     return xarray_obj.rio.to_raster(*args, **kwargs)
