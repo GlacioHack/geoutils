@@ -1052,6 +1052,26 @@ class TestMaskGeotransformations:
         np.testing.assert_array_equal(output.data.data, values[1:4, 1:5].astype(bool))
         np.testing.assert_array_equal(np.ma.getmaskarray(output.data), values[1:4, 1:5] == 255)
 
+    @pytest.mark.parametrize(
+        "xmin, xmax, output_columns",
+        [
+            pytest.param(1.25, 5.25, (1, 6), id="round"),
+            pytest.param(1.0, 5.0 + 5e-8, (1, 5), id="round_within_tolerance"),
+            pytest.param(1.0, 5.0 + 2e-7, (1, 6), id="round_outside_tolerance"),
+            pytest.param(1.0 - 5e-8, 1.0 + 5e-8, (0, 2), id="interval_very_narrow"),
+        ],
+    )
+    def test_crop__covering_pixel_bounds(self, xmin: float, xmax: float, output_columns: tuple[int, int]) -> None:
+        values = np.arange(64, dtype=np.int16).reshape(8, 8)
+        transform = rio.transform.from_origin(0, 8, 1, 1)
+        raster = gu.Raster.from_array(values, transform, crs=32632, nodata=-9999)
+        cropped_raster = raster.crop((xmin, 0, xmax, 8))
+
+        np.testing.assert_array_equal(
+            cropped_raster.to_nanarray(),
+            values[:, output_columns[0] : output_columns[1]],
+        )
+
     @pytest.mark.parametrize("mask", [mask_landsat_b4, mask_aster_dem, mask_everest])
     @pytest.mark.filterwarnings("ignore:Argument 'inplace' is deprecated:DeprecationWarning")
     def test_reproject(self, mask: gu.Raster) -> None:
