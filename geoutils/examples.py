@@ -72,7 +72,7 @@ def download_examples(overwrite: bool = False) -> None:
     # Static commit hash to be bumped every time it needs to be.
     commit = "e758274647a8dd2656d73c3026c90cc77cab8a86"
     # The URL from which to download the repository
-    url = f"https://github.com/GlacioHack/geoutils-data/tarball/main#commit={commit}"
+    url = f"https://codeload.github.com/GlacioHack/geoutils-data/tar.gz/{commit}"
 
     # Create a temporary directory to extract the tarball in.
     with tempfile.TemporaryDirectory() as tmp_dir:
