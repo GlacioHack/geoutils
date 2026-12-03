@@ -1260,6 +1260,39 @@ class TestRasterWriting:
 class TestRasterArrayWriting:
     """Test module for DataArray raster writing, storage encoding and missing values."""
 
+    @pytest.mark.parametrize("options", [{}, {"tiled": True, "blockxsize": 32, "blockysize": 16}])
+    def test_to_file__downsampled(self, tmp_path: Path, options: dict[str, bool | int]) -> None:
+        """Checks that a downsampled raster can write to GeoTIFF with defaults or user block sizes."""
+
+        # Create a raster file stored one row at a time
+        # We test with a row number not divisible by 16 (GeoTIFF blocksizes have to be so), so check for errors
+        values = np.arange(2 * 810 * 229, dtype=np.uint16).reshape(2, 810, 229)
+        values %= 4093
+        values[:, 3, 3] = 65535
+        transform = from_origin(500000, 8000000, 0.5, 0.5)
+        source = tmp_path / "strips.tif"
+        raster = gu.Raster.from_array(np.ma.masked_equal(values, 65535), transform, 32631, nodata=65535)
+        raster.to_file(source, co_opts={"TILED": "NO", "BLOCKYSIZE": "1", "COMPRESS": "DEFLATE"})
+
+        # Save downsampled raster
+        output = tmp_path / "downsampled.TIFF"
+        with open_raster(str(source), downsample=6) as reduced:
+            assert not reduced.rst.is_loaded
+            reduced.rst.to_file(output, dtype="uint16", **options)
+            assert not reduced.rst.is_loaded
+
+        # Check pixels, georeferencing and layout
+        with rio.open(output) as saved:
+            np.testing.assert_array_equal(saved.read(), values[:, 3::6, 3:228:6])
+            assert saved.transform == from_origin(500000, 8000000, 3, 3)
+            assert saved.crs.to_epsg() == 32631
+            assert saved.nodata == 65535
+            assert saved.compression == rio.enums.Compression.deflate
+            if options:
+                assert saved.block_shapes == [(16, 32)] * 2
+            else:
+                assert saved.block_shapes[0][1] == saved.width
+
     @pytest.mark.parametrize("nodata", [np.iinfo(np.int32).min, np.iinfo(np.int32).max])
     def test_from_array__encoding(self, nodata: int, tmp_path: Path) -> None:
         """Checks that from_array() and copy() preserve encoding."""
