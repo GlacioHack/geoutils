@@ -68,6 +68,7 @@ dependencies:
   - pytest-instafail
   - pytest-socket
   - pytest-cov
+  - coverage<7.17.5  # Unpin when Numba issue fixed (https://github.com/numba/numba/issues/11012)
   - sybil>=9.3,<10
   - coveralls
   - pyyaml

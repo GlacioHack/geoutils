@@ -436,7 +436,16 @@ def _rio_reproject(src_arr: NDArrayNum, reproj_kwargs: dict[str, Any]) -> NDArra
     with ExitStack() as stack:
         # Rasterio can warn about missing transforms while using GCPs/RPCs in chunked operations
         stack.enter_context(silence_rasterio_message(ignore_georeferencing=True))
-        for option in ("SCALE", "RPC_", "SRC_METHOD", "MAX_GCP_ORDER", "APPLY_VERTICAL_SHIFT", "COORDINATE_OPERATION"):
+        for option in (
+            "SCALE",
+            "RPC_",
+            "SRC_METHOD",
+            "MAX_GCP_ORDER",
+            "APPLY_VERTICAL_SHIFT",
+            "COORDINATE_OPERATION",
+            "AREA_OF_INTEREST",
+            "COORDINATE_EPOCH",
+        ):
             stack.enter_context(silence_rasterio_message(param_name=option))
         # Run reprojection
         _ = rio.warp.reproject(src_arr, dst_arr, **reproj_kwargs)
