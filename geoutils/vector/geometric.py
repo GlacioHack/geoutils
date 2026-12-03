@@ -20,7 +20,9 @@
 
 from __future__ import annotations
 
+import inspect
 import warnings
+from typing import Any
 
 import geopandas as gpd
 import numpy as np
@@ -31,10 +33,22 @@ from shapely.geometry.polygon import Polygon
 from geoutils.projtools import _get_utm_ups_crs, bounds2poly
 
 
-def _buffer_metric(gdf: gpd.GeoDataFrame, buffer_size: float) -> gpd.GeoDataFrame:
+def _guard_buffer_quad_segs(**kwargs: Any) -> Any:
+    """GeoPandas 1.2 renamed 'resolution' to 'quad_segs'"""
+    resolution_name = "quad_segs" if "quad_segs" in inspect.signature(gpd.GeoSeries.buffer).parameters else "resolution"
+    quad_segs = kwargs.pop("quad_segs", kwargs.get("resolution"))
+
+    if quad_segs is not None:
+        kwargs[resolution_name] = quad_segs
+
+    return kwargs
+
+
+def _buffer_metric(gdf: gpd.GeoDataFrame, buffer_size: float, **kwargs: Any) -> gpd.GeoDataFrame:
     """
     Metric buffering. See Vector.buffer_metric() for details.
     """
+    kwargs = _guard_buffer_quad_segs(**kwargs)
 
     crs_utm_ups = _get_utm_ups_crs(df=gdf)
 
@@ -42,7 +56,7 @@ def _buffer_metric(gdf: gpd.GeoDataFrame, buffer_size: float) -> gpd.GeoDataFram
     ds_utm = gdf.to_crs(crs=crs_utm_ups)
 
     # Buffer the shapefile
-    ds_buffered = ds_utm.buffer(distance=buffer_size)
+    ds_buffered = ds_utm.buffer(distance=buffer_size, **kwargs)
     del ds_utm
 
     # Revert-project the shapefile in the original CRS
@@ -56,9 +70,11 @@ def _buffer_metric(gdf: gpd.GeoDataFrame, buffer_size: float) -> gpd.GeoDataFram
 
 
 def _buffer_without_overlap(
-    ds: gpd.GeoDataFrame, buffer_size: int | float, metric: bool = True, plot: bool = False
+    ds: gpd.GeoDataFrame, buffer_size: int | float, metric: bool = True, plot: bool = False, **kwargs: Any
 ) -> gpd.GeoDataFrame:
     """See Vector.buffer_without_overlap() for details."""
+
+    kwargs = _guard_buffer_quad_segs(**kwargs)
 
     # Project in local UTM if metric is True
     if metric:
@@ -71,14 +87,14 @@ def _buffer_without_overlap(
     merged = gdf.dissolve()
 
     # Add buffer around geometries
-    merged_buffer = merged.buffer(buffer_size)
+    merged_buffer = merged.buffer(buffer_size, **kwargs)
 
     # Extract only the buffered area
     buffer = merged_buffer.difference(merged)
 
     # Crop Voronoi polygons to bound geometry and add missing polygons
     bound_poly = bounds2poly(gdf)
-    bound_poly = bound_poly.buffer(buffer_size)
+    bound_poly = bound_poly.buffer(buffer_size, **kwargs)
     voronoi_all = _generate_voronoi_with_bounds(gdf, bound_poly)
 
     # Extract Voronoi polygons only within the buffer area

@@ -59,7 +59,7 @@ repos:
                   --disable-error-code=var-annotated,
                   --disable-error-code=no-any-return
             ]
-            additional_dependencies: [tokenize-rt, numpy==2.0.*]
+            additional_dependencies: [tokenize-rt, numpy==2.*]
             files: ^(geoutils|tests)
 
   # Keep the Python 3.7 syntax upgrade target without constraining Ruff's parser

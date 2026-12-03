@@ -22,7 +22,6 @@ Module for Vector class.
 
 from __future__ import annotations
 
-import inspect
 import os
 import pathlib
 from os import PathLike
@@ -51,6 +50,7 @@ from geoutils._misc import copy_doc
 from geoutils.exceptions import GeoUtilsDeprecationWarning, _warn
 from geoutils.vector.base import VectorBase
 from geoutils.vector.base import VectorLike as VectorLike  # noqa: F401
+from geoutils.vector.geometric import _guard_buffer_quad_segs
 from geoutils.vector.io import _read_vector_file, _read_vector_info, _write_vector_file
 from geoutils.vector.transformation import _apply_crop_filters, _crop_read_bbox
 
@@ -571,18 +571,14 @@ class Vector(VectorBase):
     def buffer(
         self: VectorType,
         distance: float,
-        resolution: int = 16,
-        cap_style: str = "round",
-        join_style: str = "round",
+        quad_segs: int = 16,
+        cap_style: Literal["round", "square", "flat"] = "round",
+        join_style: Literal["round", "mitre", "bevel"] = "round",
         mitre_limit: float = 5.0,
         single_sided: bool = False,
         **kwargs: Any,
     ) -> VectorType:
-        # GeoPandas 1.2 renamed resolution to quad_segs
-        resolution_name = (
-            "quad_segs" if "quad_segs" in inspect.signature(gpd.GeoSeries.buffer).parameters else "resolution"
-        )
-        kwargs[resolution_name] = kwargs.pop("quad_segs", resolution)
+        kwargs = _guard_buffer_quad_segs(quad_segs, **kwargs)
         return self._override_gdf_output(
             self.gdf.buffer(
                 distance=distance,
