@@ -203,6 +203,23 @@ class TestTransformation:
         assert np.array_equal(r.data[int(rand_float) :, :].data, r_cropped.data.data, equal_nan=True)
         assert np.array_equal(r.data[int(rand_float) :, :].mask, r_cropped.data.mask)
 
+        # -- Test all_touched selects boundary pixels differently - #
+        pixel_width = r.res[0]
+        pixel_height = abs(r.res[1])
+        touched_bbox = (
+            r.bounds.left + 1.75 * pixel_width,
+            r.bounds.bottom + 2.75 * pixel_height,
+            r.bounds.left + 5.75 * pixel_width,
+            r.bounds.bottom + 7.25 * pixel_height,
+        )
+
+        cropped_all_touched = r.crop(touched_bbox, all_touched=True)
+        cropped_default = r.crop(touched_bbox)
+        cropped = r.crop(touched_bbox, all_touched=False)
+
+        assert cropped_all_touched.raster_equal(cropped_default, strict_masked=True)
+        assert cropped_all_touched.shape != cropped.shape
+
         # -- Test with bbox being a Vector -- #
         outlines = gu.Vector(outlines_path)
 
@@ -290,6 +307,11 @@ class TestTransformation:
         expected = eager_source.crop(first_bbox).crop(second_bbox)
         assert cropped.raster_equal(expected, strict_masked=True)
         assert not source.is_loaded
+
+    def test_crop__invalid_all_touched(self) -> None:
+        raster = gu.Raster.from_array(np.ones((8, 8)), rio.transform.from_origin(0, 8, 1, 1), 32632)
+        with pytest.raises(TypeError, match="all_touched must be a boolean"):
+            raster.crop((1, 1, 5, 5), all_touched="invalid")
 
     def test_icrop__rotated_grid(self, tmp_path: Any) -> None:
         """Checks that pixel cropping preserves the values and affine transform of a rotated raster."""
@@ -1033,25 +1055,59 @@ class TestMaskGeotransformations:
         np.testing.assert_array_equal(output.data.data, values[1:4, 1:5].astype(bool))
         np.testing.assert_array_equal(np.ma.getmaskarray(output.data), values[1:4, 1:5] == 255)
 
+    @pytest.mark.parametrize("axis", ["columns", "rows"])
+    @pytest.mark.parametrize("all_touched", [True, False])
     @pytest.mark.parametrize(
-        "xmin, xmax, output_columns",
+        "start, end, expected",
         [
-            pytest.param(1.25, 5.25, (1, 6), id="round"),
-            pytest.param(1.0, 5.0 + 5e-8, (1, 5), id="round_within_tolerance"),
-            pytest.param(1.0, 5.0 + 2e-7, (1, 6), id="round_outside_tolerance"),
-            pytest.param(1.0 - 5e-8, 1.0 + 5e-8, (0, 2), id="interval_very_narrow"),
+            pytest.param(1.0, 5.0, ((1, 5), (1, 5)), id="exact_edges"),
+            pytest.param(1.25, 5.25, ((1, 6), (1, 5)), id="fractional"),
+            pytest.param(1.75, 5.75, ((1, 6), (2, 6)), id="fractional_high"),
+            pytest.param(-0.25, 5.0, ((0, 5), (0, 5)), id="outside_raster"),
+            pytest.param(1.5, 5.5, ((1, 6), (2, 6)), id="half_pixel"),
+            pytest.param(1.0, 5.0 + 5e-8, ((1, 5), (1, 5)), id="within_tolerance"),
+            pytest.param(1.0, 5.0 + 2e-7, ((1, 6), (1, 5)), id="outside_tolerance"),
+            pytest.param(1.0 + 5e-8, 5.0 - 5e-8, ((1, 5), (1, 5)), id="inner_tolerance"),
+            pytest.param(1.0 - 5e-8, 1.0 + 5e-8, ((0, 2), None), id="interval_very_narrow"),
+            pytest.param(1.0 + 5e-8, 1.0 + 2e-7, ((1, 2), None), id="interval_near_boundary"),
+            pytest.param(1.000000075, 5.00000015, ((1, 6), (1, 5)), id="length_rounding_shifts_end"),
         ],
     )
-    def test_crop__covering_pixel_bounds(self, xmin: float, xmax: float, output_columns: tuple[int, int]) -> None:
+    def test_crop__covering_pixel_bounds(
+        self,
+        axis: Literal["columns", "rows"],
+        all_touched: bool,
+        start: float,
+        end: float,
+        expected: tuple[tuple[int, int] | None, tuple[int, int] | None],
+    ) -> None:
+        """Check both all_touched modes for pixel boundaries along both axes."""
         values = np.arange(64, dtype=np.int16).reshape(8, 8)
         transform = rio.transform.from_origin(0, 8, 1, 1)
         raster = gu.Raster.from_array(values, transform, crs=32632, nodata=-9999)
-        cropped_raster = raster.crop((xmin, 0, xmax, 8))
-
-        np.testing.assert_array_equal(
-            cropped_raster.to_nanarray(),
-            values[:, output_columns[0] : output_columns[1]],
-        )
+        bounds = (start, 0, end, 8) if axis == "columns" else (0, 8 - end, 8, 8 - start)
+        res_bounds = expected[0] if all_touched else expected[1]
+        if res_bounds is None:
+            with pytest.raises(ValueError, match="select no pixels"):
+                raster.crop(bounds, all_touched=all_touched)
+        else:
+            cropped = raster.crop(bounds, all_touched=all_touched)
+            assert cropped is not None
+            expected_values = (
+                values[:, res_bounds[0] : res_bounds[1]]
+                if axis == "columns"
+                else values[res_bounds[0] : res_bounds[1], :]
+            )
+            expected_transform = transform * Affine.translation(
+                res_bounds[0] if axis == "columns" else 0, res_bounds[0] if axis == "rows" else 0
+            )
+            expected = gu.Raster.from_array(
+                expected_values,
+                transform=expected_transform,
+                crs=raster.crs,
+                nodata=raster.nodata,
+            )
+            assert cropped.raster_equal(expected, strict_masked=True)
 
     @pytest.mark.parametrize("mask", [mask_landsat_b4, mask_aster_dem, mask_everest])
     @pytest.mark.filterwarnings("ignore:Argument 'inplace' is deprecated:DeprecationWarning")

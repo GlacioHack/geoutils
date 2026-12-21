@@ -840,10 +840,13 @@ class Raster(RasterBase):
         self: RasterType,
         bbox: Any,
         distance_unit: Literal["georeferenced", "pixel"],
+        all_touched: bool = True,
     ) -> RasterType:
         """Return an unloaded raster whose future read is limited to the selected window."""
 
-        final_window, new_transform = _crop_window(self, bbox=bbox, distance_unit=distance_unit)
+        final_window, new_transform = _crop_window(
+            self, bbox=bbox, distance_unit=distance_unit, all_touched=all_touched
+        )
         source_window = self._out_window or rio.windows.Window(0, 0, self.width, self.height)
 
         # Compose the new selection with any opening downsampling or earlier deferred crop

@@ -1576,14 +1576,15 @@ class RasterBase(ABC):
         self: RasterType,
         bbox: RasterType | VectorType | list[float] | tuple[float, ...],
         inplace: bool = False,
+        all_touched: bool = True,
     ) -> RasterType | None:
         """
         Crop the raster to a given extent.
 
         **Match-reference:** a reference raster or vector can be passed to match bounds during cropping.
 
-        Cropping preserves the original pixel resolution, cropping to the extent that most closely aligns with the
-        current coordinates. To match the extent of another dataset exactly, use reproject().
+        Cropping preserves the original pixel resolution and aligns the extent with the pixel grid (depending on
+        all_touched value). To match the extent of another dataset exactly, use reproject().
 
         GCP/RPC referencing requires reproject() to an affine grid first. To select image pixels directly, use icrop().
 
@@ -1591,13 +1592,18 @@ class RasterBase(ABC):
             coordinates. If ``bbox`` is a raster or vector, will crop to the bounds. If ``bbox`` is a
             list of coordinates, the order is assumed to be [xmin, ymin, xmax, ymax].
         :param inplace: (DEPRECATED. Use rast = rast.crop() instead) Whether to crop in-place or not.
+        :param all_touched: If True (default), include every pixel touched by the bounding box, rounding its
+            bounds outward. If False, round each bound to the nearest pixel edge; a narrow bounding box may
+            select no pixels. If a vector is provided, this applies to its bounding box, not its geometry.
         :returns: A new cropped raster.
         """
 
         # Store only the read window when the source values still live on disk
         if not self._is_xr and not self.is_loaded:
             raster = cast("Raster", self)
-            output = cast(RasterType, raster._crop_deferred(bbox=bbox, distance_unit="georeferenced"))
+            output = cast(
+                RasterType, raster._crop_deferred(bbox=bbox, distance_unit="georeferenced", all_touched=all_touched)
+            )
             if inplace:
                 _warn(
                     message="Argument 'inplace' is deprecated, and will be removed in future releases. "
@@ -1608,7 +1614,7 @@ class RasterBase(ABC):
                 return None
             return output
 
-        cropped_arr, new_transform = _crop(source_raster=self, bbox=bbox)
+        cropped_arr, new_transform = _crop(source_raster=self, bbox=bbox, all_touched=all_touched)
         col_off, row_off = _affine_matmul(~self.transform, (new_transform.c, new_transform.f))
         gcps, rpcs = _shift_gcps_rpcs(self.gcps, self.rpcs, row_off=row_off, col_off=col_off)
 
