@@ -333,6 +333,8 @@ For rasters, crop removes complete rows and columns outside the extent. For poin
 the extent. For vectors, the default `mode="intersects"` keeps every unchanged feature touching the extent;
 `mode="within"` keeps only features fully contained by it.
 
+For raster crops, `all_touched=True` (default) rounds the bounding box outward to include touched pixels. Use `all_touched=False` to round each boundary to the nearest pixel edge instead. This can round either inward or outward and may select no pixels for a very narrow extent. When the input is a vector, these options apply to its bounding box, not its geometry.
+
 ```{note}
 A file-backed raster, vector or point cloud stores this selection as metadata and defer reading until its data are requested, much
 like Xarray's {meth}`~xarray.DataArray.isel`.
