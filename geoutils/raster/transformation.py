@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from contextlib import ExitStack
 from copy import copy
@@ -1708,11 +1709,15 @@ def _crop_window(
     source_raster: RasterType,
     bbox: RasterLike | VectorLike | tuple[float, float, float, float],
     distance_unit: Literal["georeferenced", "pixel"] = "georeferenced",
+    all_touched: bool = True,
 ) -> tuple[rio.windows.Window, affine.Affine]:
     """Return the aligned source window and transform selected by a bounding box."""
 
-    # Geographic bounds require an affine grid; pixel windows can shift a GCP/RPC model directly
     if distance_unit == "georeferenced":
+        if not isinstance(all_touched, (bool, np.bool_)):
+            raise TypeError("all_touched must be a boolean.")
+
+        # Geographic bounds require an affine grid; pixel windows can shift a GCP/RPC model directly
         _check_affine_georeferencing(source_raster, "crop()")
 
     # Check input, raise appropriate errors and warnings
@@ -1735,7 +1740,27 @@ def _crop_window(
     self_win = rio.windows.from_bounds(*source_raster.bbox, transform=source_raster.transform).crop(
         *source_raster.shape
     )
-    final_window = ref_win.intersection(self_win).round_lengths().round_offsets()
+
+    window = ref_win.intersection(self_win)
+
+    def get_pixel_bounds(start: float, length: float, all_touched: bool) -> tuple[int, int]:
+        """Return the pixel bounds of a georeferenced window, optionally including all touched pixels or only those
+        whose center is within the window. May return a zero-length window if the georeferenced window does not
+        intersect any pixel centers in case all_touched is False"""
+        end = start + length
+        snapped_start = round(start) if abs(start - round(start)) <= 1e-7 else start
+        snapped_end = round(end) if abs(end - round(end)) <= 1e-7 else end
+        if all_touched and snapped_start == snapped_end:
+            snapped_start, snapped_end = start, end
+        if all_touched:
+            return math.floor(snapped_start), math.ceil(snapped_end)
+        return math.floor(snapped_start + 0.5), math.floor(snapped_end + 0.5)
+
+    col_start, col_end = get_pixel_bounds(window.col_off, window.width, all_touched)
+    row_start, row_end = get_pixel_bounds(window.row_off, window.height, all_touched)
+    if col_start >= col_end or row_start >= row_end:
+        raise ValueError(f"Crop bounds select no pixels with all_touched={all_touched!r}.")
+    final_window = rio.windows.Window(col_start, row_start, col_end - col_start, row_end - row_start)
 
     # Translate the full affine transform so rotation and shear survive the crop
     new_transform = rio.windows.transform(final_window, source_raster.transform)
@@ -1746,10 +1771,13 @@ def _crop(
     source_raster: RasterType,
     bbox: RasterLike | VectorLike | tuple[float, float, float, float],
     distance_unit: Literal["georeferenced", "pixel"] = "georeferenced",
+    all_touched: bool = True,
 ) -> tuple[NDArrayNum, affine.Affine]:
     """Read or select the raster window requested by crop() or icrop()."""
 
-    final_window, tfm = _crop_window(source_raster=source_raster, bbox=bbox, distance_unit=distance_unit)
+    final_window, tfm = _crop_window(
+        source_raster=source_raster, bbox=bbox, distance_unit=distance_unit, all_touched=all_touched
+    )
 
     if source_raster._is_xr:
         (rowmin, rowmax), (colmin, colmax) = final_window.toranges()
