@@ -1260,6 +1260,47 @@ class TestRasterWriting:
 class TestRasterArrayWriting:
     """Test module for DataArray raster writing, storage encoding and missing values."""
 
+    @pytest.mark.parametrize("masked", [True, False])
+    def test_to_file__override_nodata(self, tmp_path: Path, masked: bool) -> None:
+        """An output nodata override changes both the missing pixels and their on-disk marker."""
+        source, output = tmp_path / "float.tif", tmp_path / "byte.tif"
+        values = np.array([[0, -9999], [7, 254]], dtype="float32")
+        with rio.open(
+            source,
+            "w",
+            driver="GTiff",
+            count=1,
+            width=2,
+            height=2,
+            dtype="float32",
+            nodata=-9999,
+            transform=from_origin(500000, 8000000, 20, 20),
+            crs="EPSG:32631",
+            compress="LZW",
+            tiled=True,
+            blockxsize=16,
+            blockysize=16,
+        ) as dst:
+            dst.write(values, 1)
+
+        with pytest.warns(UserWarning, match="masked=False") if not masked else nullcontext():
+            array = open_raster(str(source), masked=masked, squeeze=False)
+        with array:
+            encoding = array.encoding.copy()
+            attrs = array.attrs.copy()
+            before = array.values.copy()
+            array.rst.to_file(output, dtype="uint8", nodata=255)
+            assert array.encoding == encoding and array.attrs == attrs
+            np.testing.assert_array_equal(array.values, before)
+            assert array.rst.nodata == -9999
+        with rio.open(output) as saved:
+            assert saved.dtypes == ("uint8",)
+            assert saved.nodata == 255
+            assert saved.compression == rio.enums.Compression.lzw
+            assert saved.block_shapes == [(16, 16)]
+            np.testing.assert_array_equal(saved.read(1), [[0, 255], [7, 254]])
+            np.testing.assert_array_equal(saved.read_masks(1), [[255, 0], [255, 255]])
+
     @pytest.mark.parametrize("options", [{}, {"tiled": True, "blockxsize": 32, "blockysize": 16}])
     def test_to_file__downsampled(self, tmp_path: Path, options: dict[str, bool | int]) -> None:
         """Checks that a downsampled raster can write to GeoTIFF with defaults or user block sizes."""

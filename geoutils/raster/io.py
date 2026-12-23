@@ -765,7 +765,7 @@ def _write_rio(
         dst.update_tags(**meta)
 
 
-def _write_raster_array(array: xr.DataArray, *args: Any, **kwargs: Any) -> Any:
+def _write_raster_array(array: xr.DataArray, *args: Any, nodata: int | float | None = None, **kwargs: Any) -> Any:
     """
     Prepare a DataArray georeferencing and write its raster values.
 
@@ -790,6 +790,22 @@ def _write_raster_array(array: xr.DataArray, *args: Any, **kwargs: Any) -> Any:
             kwargs["rpcs"] = rpcs
         if array.rst.gcps[0]:
             output.rio.write_gcps(*array.rst.gcps, inplace=True)
+
+    if nodata is not None:
+        # Rioxarray reads nodata from the array, not from the output profile.
+        if output is array:
+            output = array.copy(deep=False)
+        # A shallow copy loses the reader used for the source profile (including VRT block handling).
+        output.rio._manager = getattr(array.rio, "_manager", None)
+        output.rio.set_spatial_dims(cast(str, array.rio.x_dim), cast(str, array.rio.y_dim), inplace=True)
+        stored_dtype = output.encoding.get("dtype", output.dtype)
+        target_dtype = kwargs.get("dtype") or stored_dtype
+        _check_nodata(nodata, target_dtype)
+        # Keep existing packing unless it cannot represent the new marker.
+        output.encoding["dtype"] = (
+            stored_dtype if _check_nodata(nodata, stored_dtype, allow_cast=True) else target_dtype
+        )
+        output.rst.set_nodata(np.dtype(target_dtype).type(nodata), update_mask=False)
 
     # The identity affine "placeholder" can be omitted safely with GCP/RPC, so we ignore its warning
     with (
