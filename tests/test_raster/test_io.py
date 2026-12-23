@@ -1261,9 +1261,15 @@ class TestRasterArrayWriting:
     """Test module for DataArray raster writing, storage encoding and missing values."""
 
     @pytest.mark.parametrize("masked", [True, False])
-    def test_to_file__override_nodata(self, tmp_path: Path, masked: bool) -> None:
+    @pytest.mark.parametrize("dtype, nodata", [("uint8", 255), ("int32", 2147483647)])
+    @pytest.mark.parametrize("chunked", [False, True])
+    def test_to_file__override_nodata(
+        self, tmp_path: Path, masked: bool, dtype: str, nodata: int, chunked: bool
+    ) -> None:
         """An output nodata override changes both the missing pixels and their on-disk marker."""
-        source, output = tmp_path / "float.tif", tmp_path / "byte.tif"
+        if chunked:
+            pytest.importorskip("dask")
+        source, output = tmp_path / "float.tif", tmp_path / "output.tif"
         values = np.array([[0, -9999], [7, 254]], dtype="float32")
         with rio.open(
             source,
@@ -1283,23 +1289,41 @@ class TestRasterArrayWriting:
         ) as dst:
             dst.write(values, 1)
 
+        chunks = {"x": 1, "y": 1} if chunked else None
         with pytest.warns(UserWarning, match="masked=False") if not masked else nullcontext():
-            array = open_raster(str(source), masked=masked, squeeze=False)
+            array = open_raster(str(source), masked=masked, squeeze=False, chunks=chunks)
         with array:
             encoding = array.encoding.copy()
             attrs = array.attrs.copy()
             before = array.values.copy()
-            array.rst.to_file(output, dtype="uint8", nodata=255)
+            original_chunks = array.chunks
+            deferred = array.rst.to_file(output, dtype=dtype, nodata=nodata, compute=not chunked)
+            if chunked:
+                assert deferred is not None
+                deferred.compute()
             assert array.encoding == encoding and array.attrs == attrs
+            assert array.chunks == original_chunks
             np.testing.assert_array_equal(array.values, before)
             assert array.rst.nodata == -9999
+
+            with pytest.raises(InvalidNodataError, match="Nodata value.*incompatible"):
+                array.rst.to_file(tmp_path / "invalid.tif", dtype="uint8", nodata=256)
+            assert not (tmp_path / "invalid.tif").exists()
+
         with rio.open(output) as saved:
-            assert saved.dtypes == ("uint8",)
-            assert saved.nodata == 255
+            assert saved.dtypes == (dtype,)
+            assert saved.nodata == nodata
             assert saved.compression == rio.enums.Compression.lzw
+            assert saved.profile["tiled"]
             assert saved.block_shapes == [(16, 16)]
-            np.testing.assert_array_equal(saved.read(1), [[0, 255], [7, 254]])
+            np.testing.assert_array_equal(saved.read(1), [[0, nodata], [7, 254]])
             np.testing.assert_array_equal(saved.read_masks(1), [[255, 0], [255, 255]])
+        with rio.open(source) as original:
+            assert original.nodata == -9999
+            assert original.compression == rio.enums.Compression.lzw
+            assert original.profile["tiled"]
+            assert original.block_shapes == [(16, 16)]
+            np.testing.assert_array_equal(original.read(1), values)
 
     @pytest.mark.parametrize("options", [{}, {"tiled": True, "blockxsize": 32, "blockysize": 16}])
     def test_to_file__downsampled(self, tmp_path: Path, options: dict[str, bool | int]) -> None:

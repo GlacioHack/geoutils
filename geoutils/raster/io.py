@@ -910,9 +910,12 @@ def _write_raster(
             compatible = np.isnan(fill_value) or np.asarray(fill_value).astype(xarray_obj.dtype).item() == fill_value
         if not compatible:
             x_dimension, y_dimension = xarray_obj.rio.x_dim, xarray_obj.rio.y_dim
+            # Preserve the reader so the writer can still use the source profile after encoding.
+            manager = getattr(xarray_obj.rio, "_manager", None)
             xarray_obj = xr.DataArray(
                 encode_cf_variable(xarray_obj.variable), coords=xarray_obj.coords, name=xarray_obj.name
             )
+            xarray_obj.rio._manager = manager
             xarray_obj.rio.set_spatial_dims(x_dimension, y_dimension, inplace=True)
 
     # 5/ Write to file
