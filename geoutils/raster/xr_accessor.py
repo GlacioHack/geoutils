@@ -437,7 +437,12 @@ class DataArrayRasterAccessor(RasterBase):
         )
 
     def to_file(
-        self, *args: Any, filesystem: Any = None, storage_options: dict[str, Any] | None = None, **kwargs: Any
+        self,
+        *args: Any,
+        nodata: int | float | None = None,
+        filesystem: Any = None,
+        storage_options: dict[str, Any] | None = None,
+        **kwargs: Any,
     ) -> Any:
         """
         Write raster to file.
@@ -448,6 +453,8 @@ class DataArrayRasterAccessor(RasterBase):
         file by default, while compute=False returns a Dask object whose compute() method writes later.
         A user lock is passed through, including lock=False to disable chunked writing.
 
+        :param nodata: Missing pixel value for the output raster. By default the source marker is retained.
+            Choose a value representable in the output dtype that does not occur in valid pixels.
         :param args: Positional arguments passed to rioxarray.to_raster().
         :param filesystem: An existing Fsspec filesystem object whose connection settings are used to write files.
             Cannot be combined with storage_options.
@@ -458,7 +465,9 @@ class DataArrayRasterAccessor(RasterBase):
         :returns: A deferred Dask write when compute=False with chunked writing; otherwise None.
         """
 
-        return _write_raster_array(self._obj, *args, filesystem=filesystem, storage_options=storage_options, **kwargs)
+        return _write_raster_array(
+            self._obj, *args, nodata=nodata, filesystem=filesystem, storage_options=storage_options, **kwargs
+        )
 
 
 # Dataset accessor
